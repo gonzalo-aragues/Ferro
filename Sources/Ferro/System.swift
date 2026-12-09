@@ -50,8 +50,8 @@ final class BatteryMonitor: ObservableObject {
 // MARK: - Focus timer
 
 final class FocusTimer: ObservableObject {
-    @Published private(set) var total: TimeInterval = 25 * 60
-    @Published private(set) var remaining: TimeInterval = 25 * 60
+    @Published private(set) var total: TimeInterval
+    @Published private(set) var remaining: TimeInterval
     @Published private(set) var running = false
     var onFinish: (() -> Void)?
 
@@ -59,6 +59,14 @@ final class FocusTimer: ObservableObject {
     private var endDate: Date?
 
     var progress: Double { total > 0 ? 1 - remaining / total : 0 }
+
+    init() {
+        // Remember the last duration you picked, presets and custom alike.
+        let saved = UserDefaults.standard.double(forKey: "ferro.timer.total")
+        let t = saved > 0 ? saved : 25 * 60
+        total = t
+        remaining = t
+    }
 
     func start() {
         guard !running else { return }
@@ -76,10 +84,13 @@ final class FocusTimer: ObservableObject {
 
     func toggle() { running ? pause() : start() }
 
-    func set(minutes: Double) {
+    func set(minutes: Double) { set(seconds: minutes * 60) }
+
+    func set(seconds: TimeInterval) {
         pause()
-        total = minutes * 60
+        total = min(max(1, seconds.rounded()), 24 * 3600)
         remaining = total
+        UserDefaults.standard.set(total, forKey: "ferro.timer.total")
     }
 
     func reset() { pause(); remaining = total }
@@ -99,7 +110,46 @@ final class FocusTimer: ObservableObject {
 
     static func format(_ t: TimeInterval) -> String {
         let s = Int(t.rounded(.up))
+        if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60) }
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// Reads a typed duration. A plain number is minutes ("45", "7.5"); clock style follows the display
+    /// ("2:30" is 2 min 30 s, "1:30:00" is 1 h 30 min); units work too ("1h30", "1h 30m", "90s", "2 hours").
+    static func parse(_ raw: String) -> TimeInterval? {
+        let s = raw.lowercased().trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !s.isEmpty else { return nil }
+        if let minutes = Double(s) { return minutes > 0 ? minutes * 60 : nil }
+        if s.contains(":") {
+            let parts = s.split(separator: ":", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard parts.allSatisfy({ $0 != nil }) else { return nil }
+            let n = parts.map { $0! }
+            switch n.count {
+            case 2: return n[0] * 60 + n[1]
+            case 3: return n[0] * 3600 + n[1] * 60 + n[2]
+            default: return nil
+            }
+        }
+        let re = try! NSRegularExpression(pattern: #"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?\s*"#)
+        let ns = s as NSString
+        var total: TimeInterval = 0
+        var consumed = 0
+        var lastUnit: Character?
+        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            guard m.range.location == consumed else { return nil }   // only numbers and units allowed
+            consumed = m.range.location + m.range.length
+            let value = Double(ns.substring(with: m.range(at: 1))) ?? 0
+            var unit = m.range(at: 2).location != NSNotFound ? ns.substring(with: m.range(at: 2)).first : nil
+            // A bare number after "1h" means minutes, after "5m" means seconds.
+            if unit == nil { unit = lastUnit == "h" ? "m" : (lastUnit == "m" ? "s" : "m") }
+            switch unit {
+            case "h": total += value * 3600
+            case "s": total += value
+            default: total += value * 60
+            }
+            lastUnit = unit
+        }
+        return consumed == ns.length && total > 0 ? total : nil
     }
 }
 

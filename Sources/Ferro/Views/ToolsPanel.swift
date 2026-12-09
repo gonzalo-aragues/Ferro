@@ -31,6 +31,10 @@ private struct Card<Content: View>: View {
 
 struct TimerCard: View {
     @EnvironmentObject var timer: FocusTimer
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var hover = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         Card(title: "Focus", symbol: "timer") {
@@ -43,10 +47,33 @@ struct TimerCard: View {
                                 style: StrokeStyle(lineWidth: 5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .shadow(color: .orange.opacity(0.6), radius: 5)
-                    Text(FocusTimer.format(timer.remaining))
-                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                        .contentTransition(.numericText(countsDown: true))
+                    if editing {
+                        TextField(FocusTimer.format(timer.total), text: $draft)
+                            .textFieldStyle(.plain)
+                            .multilineTextAlignment(.center)
+                            .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                            .frame(width: 50)
+                            .focused($focused)
+                            .onSubmit(commit)
+                            .onExitCommand { editing = false }
+                    } else {
+                        VStack(spacing: 0) {
+                            Text(FocusTimer.format(timer.remaining))
+                                .font(.system(size: timer.remaining >= 3600 ? 12 : 14, weight: .semibold).monospacedDigit())
+                                .contentTransition(.numericText(countsDown: true))
+                            if hover && !timer.running {
+                                Text("set").font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(.orange.opacity(0.9))
+                                    .transition(.opacity)
+                            }
+                        }
+                        .contentShape(Circle())
+                        .onTapGesture(perform: beginEditing)
+                        .help("Click to set any time: 45, 1h30, 2:30, 90s")
+                    }
                 }
+                .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+                .onChange(of: focused) { _, f in if !f && editing { commit() } }
                 .frame(width: 62, height: 62)
                 .animation(.linear(duration: 0.25), value: timer.progress)
 
@@ -67,6 +94,20 @@ struct TimerCard: View {
                 }
             }
         }
+    }
+}
+
+extension TimerCard {
+    private func beginEditing() {
+        guard !timer.running else { return }
+        draft = ""
+        editing = true
+        DispatchQueue.main.async { focused = true }
+    }
+
+    private func commit() {
+        if let seconds = FocusTimer.parse(draft) { timer.set(seconds: seconds) }
+        editing = false
     }
 }
 

@@ -8,6 +8,7 @@ A macOS app that turns the notch into an interactive "dynamic island" with a fer
 - **Shelf**: drag files onto the notch to keep them close at hand.
 - **Clipboard**: clipboard history (skips items that password managers mark as concealed).
 - **Claude**: a live view of Claude Code while it works, styled like its terminal: the current prompt, each tool call and its result, the task list, and the spinner with elapsed time and tokens. The collapsed notch shows a live activity while Claude is working and flashes "Done" when it finishes. It reads the session logs Claude Code already keeps in `~/.claude/projects`, so it needs no setup.
+- **Claude usage**: under the Claude tab, your plan's 5-hour session and weekly limits, with % used, % left and when each resets. Ferro asks Claude for these numbers using the Claude Code login already in your Keychain (it only reads it, never renews it). As a backup, [`scripts/ferro-statusline.sh`](scripts/ferro-statusline.sh) can be your Claude Code status line: it saves the official usage numbers Claude Code reports, and Ferro shows whichever is newer. Setup instructions are at the top of the script.
 - **Tools**: a camera mirror (active only while it's open) and other utilities.
 - Launch at login, toggled from the menu bar icon.
 

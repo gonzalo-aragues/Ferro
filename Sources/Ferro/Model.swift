@@ -30,9 +30,9 @@ final class NotchModel: ObservableObject {
 
     static let expandedBody = CGSize(width: 640, height: 300)
     /// The Claude tab is a terminal; it gets a little more height.
-    static let claudeBody = CGSize(width: 660, height: 350)
+    static let claudeBody = CGSize(width: 660, height: 400)
     /// Size of the transparent window the island lives in (room for shadows).
-    static let canvas = CGSize(width: 780, height: 410)
+    static let canvas = CGSize(width: 780, height: 460)
     let wing: CGFloat = 60
 
     private var toastWork: DispatchWorkItem?

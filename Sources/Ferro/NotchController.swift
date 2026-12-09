@@ -38,6 +38,7 @@ final class NotchController {
     let battery = BatteryMonitor()
     let timer = FocusTimer()
     let claude = ClaudeWatcher()
+    let usage = UsageMonitor()
 
     private var panel: NotchPanel?
     private var screen: NSScreen?
@@ -61,6 +62,7 @@ final class NotchController {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
         claude.start()
+        usage.start()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.layout() }
@@ -97,6 +99,7 @@ final class NotchController {
                 .environmentObject(battery)
                 .environmentObject(timer)
                 .environmentObject(claude)
+                .environmentObject(usage)
             let host = FirstMouseHostingView(rootView: root)
             host.sizingOptions = []
             p.contentView = host

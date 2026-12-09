@@ -10,10 +10,11 @@ enum Snapshot {
         model.expanded = true
         let media = MediaController(), shelf = ShelfStore(), clip = ClipboardStore()
         let battery = BatteryMonitor(), timer = FocusTimer(), claude = ClaudeWatcher()
+        let usage = UsageMonitor(demo: true)   // sample numbers: snapshots never touch the Keychain
         claude.refreshNow()
         let root = NotchRootView()
             .environmentObject(model).environmentObject(media).environmentObject(shelf)
-            .environmentObject(clip).environmentObject(battery).environmentObject(timer).environmentObject(claude)
+            .environmentObject(clip).environmentObject(battery).environmentObject(timer).environmentObject(claude).environmentObject(usage)
             .background(Color(white: 0.55))
         let c = NotchModel.canvas
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: c), styleMask: .borderless,

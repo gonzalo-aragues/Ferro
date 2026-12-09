@@ -57,8 +57,10 @@ struct ClaudePanel: View {
         claude.sessions.firstIndex { $0.id == selected } ?? 0
     }
 
+    @EnvironmentObject var usage: UsageMonitor
+
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 8) {
             if claude.sessions.isEmpty {
                 ClaudeWelcome()
             } else {
@@ -68,7 +70,10 @@ struct ClaudePanel: View {
                     withAnimation(.snappy) { selected = claude.sessions[(i + step + n) % n].id }
                 }
             }
+            Rectangle().fill(ClaudeTheme.subtle.opacity(0.6)).frame(height: 1)
+            UsageView(usage: usage.usage, note: usage.note)
         }
+        .onAppear { usage.refreshSoon() }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ferroGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: 0.75)
@@ -304,5 +309,81 @@ private struct ShimmerText: View {
             let c = d < 1 ? ClaudeTheme.shimmer : (d < 2.5 ? ClaudeTheme.shimmer.mix(with: ClaudeTheme.claude, by: 0.5) : ClaudeTheme.claude)
             return acc + Text(String(item.element)).foregroundStyle(c)
         }
+    }
+}
+
+// MARK: - Plan usage
+
+/// Session  ███████▌            37% used · 63% left · resets in 2h 14m
+/// Week     ████████████▍       62% used · 38% left · resets Fri 14:00
+struct UsageView: View {
+    let usage: PlanUsage?
+    let note: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { tl in
+            VStack(alignment: .leading, spacing: 3) {
+                if let usage, usage.session != nil || usage.weekly != nil {
+                    if let s = usage.session { row("Session", s, now: tl.date) }
+                    if let w = usage.weekly { row("Week", w, now: tl.date) }
+                    footer(usage, now: tl.date)
+                } else {
+                    HStack(spacing: 6) {
+                        Text("Usage").foregroundStyle(ClaudeTheme.dim)
+                        Text(note ?? "Loading your plan limits…").foregroundStyle(ClaudeTheme.subtle).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ label: String, _ w: UsageWindow, now: Date) -> some View {
+        HStack(spacing: 8) {
+            Text(label).foregroundStyle(ClaudeTheme.dim).frame(width: 56, alignment: .leading)
+            Text(Self.bar(w.used, width: 20))
+                .foregroundStyle(Self.color(w.used))
+                .frame(width: 136, alignment: .leading)
+                .background(alignment: .leading) {
+                    Rectangle().fill(ClaudeTheme.subtle.opacity(0.35)).frame(height: 9)
+                }
+                .clipped()
+            (Text("\(Int(w.used.rounded()))% used").foregroundStyle(ClaudeTheme.text)
+             + Text(" · \(Int(w.left.rounded()))% left").foregroundStyle(ClaudeTheme.dim)
+             + Text(w.resetsAt.map { " · resets " + Self.reset($0, now: now) } ?? "").foregroundStyle(ClaudeTheme.subtle))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private func footer(_ u: PlanUsage, now: Date) -> some View {
+        let age = now.timeIntervalSince(u.updated)
+        if age > 10 * 60 || note != nil {
+            Text([age > 60 ? "updated \(ClaudeTheme.duration(age)) ago" : nil, note].compactMap { $0 }.joined(separator: " · "))
+                .foregroundStyle(ClaudeTheme.subtle)
+                .lineLimit(1)
+                .padding(.leading, 64)
+        }
+    }
+
+    /// Block-character bar with eighth-step precision, like Claude Code's /usage.
+    static func bar(_ pct: Double, width: Int) -> String {
+        let eighths = Int((min(100, max(0, pct)) / 100 * Double(width * 8)).rounded())
+        let partials = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"]
+        var s = String(repeating: "█", count: eighths / 8) + partials[eighths % 8]
+        if s.count < width, pct >= 100 { s = String(repeating: "█", count: width) }
+        return s.isEmpty && pct > 0 ? "▏" : s
+    }
+
+    static func color(_ pct: Double) -> Color {
+        pct >= 90 ? ClaudeTheme.error : (pct >= 75 ? Color(red: 1, green: 193 / 255, blue: 7 / 255) : ClaudeTheme.claude)
+    }
+
+    static func reset(_ d: Date, now: Date) -> String {
+        let t = d.timeIntervalSince(now)
+        if t <= 0 { return "now" }
+        if t < 24 * 3600 { return "in " + ClaudeTheme.duration(t).replacingOccurrences(of: #" \d+s$"#, with: "", options: .regularExpression) }
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEE HH:mm")
+        return f.string(from: d)
     }
 }

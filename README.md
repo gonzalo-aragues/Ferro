@@ -8,9 +8,9 @@ A macOS app that turns the notch into an interactive "dynamic island" with a fer
 - **Shelf**: drag files onto the notch to keep them close at hand.
 - **Clipboard**: clipboard history (skips items that password managers mark as concealed).
 - **Claude**: a live view of Claude Code while it works, styled like its terminal: the current prompt, each tool call and its result, the task list, and the spinner with elapsed time and tokens. The collapsed notch shows a live activity while Claude is working and flashes "Done" when it finishes. It reads the session logs Claude Code already keeps in `~/.claude/projects`, so it needs no setup.
-- **Claude usage**: under the Claude tab, your plan's 5-hour session and weekly limits, with % used, % left and when each resets. Ferro asks Claude for these numbers using the Claude Code login already in your Keychain (it only reads it, never renews it). As a backup, [`scripts/ferro-statusline.sh`](scripts/ferro-statusline.sh) can be your Claude Code status line: it saves the official usage numbers Claude Code reports, and Ferro shows whichever is newer. Setup instructions are at the top of the script.
+- **Claude usage**: under the Claude tab, your plan's 5-hour session and weekly limits, with % used, % left and when each resets. Ferro asks Claude for these numbers using the Claude Code login already in your Keychain (it only reads it, never renews it). As a backup, [`scripts/ferro-statusline.sh`](scripts/ferro-statusline.sh) can be your Claude Code status line: it saves the official usage numbers Claude Code reports, and Ferro shows whichever is newer. Setup instructions are at the top of the script. While Claude works, the usage also appears on the spinner line in the Claude tab and in the closed notch, which cycles between task progress, session % and weekly %.
 - **Tools**: a focus timer (5, 15 or 25 minutes, or click the time and type any duration: `45`, `1h30`, `2:30`, `90s`), a camera mirror (active only while it's open) and a scratchpad.
-- Launch at login, toggled from the menu bar icon.
+- No menu bar icon: right-click the island for **Launch at Login** and **Quit Ferro**. Opening Ferro again while it runs opens the island.
 
 ## Requirements
 

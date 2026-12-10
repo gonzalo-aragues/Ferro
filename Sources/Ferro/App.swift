@@ -18,12 +18,10 @@ enum FerroMain {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notch: NotchController!
-    private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         notch = NotchController()
         notch.start()
-        setupStatusItem()
         // Dev flag: `--open <tab>` opens the island on a tab at launch (handy for checking the real glass).
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open") {
@@ -35,38 +33,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "drop.fill", accessibilityDescription: "Ferro")
-        let menu = NSMenu()
-        menu.addItem(item("Open Island", #selector(openIsland)))
-        menu.addItem(.separator())
-        let login = item("Launch at Login", #selector(toggleLogin(_:)))
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-        menu.addItem(.separator())
-        menu.addItem(item("Quit Ferro", #selector(quit), key: "q"))
-        statusItem.menu = menu
+    /// No menu bar icon: opening Ferro again (Finder, Spotlight, Dock) opens the island instead.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        notch.setExpanded(true, sticky: true)
+        return false
     }
+}
 
-    private func item(_ title: String, _ sel: Selector, key: String = "") -> NSMenuItem {
-        let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
-        i.target = self
-        return i
-    }
+/// Launch at Login, toggled from the island's right-click menu.
+enum LoginItem {
+    static var enabled: Bool { SMAppService.mainApp.status == .enabled }
 
-    @objc private func openIsland() { notch.setExpanded(true, sticky: true) }
-
-    @objc private func toggleLogin(_ sender: NSMenuItem) {
+    static func set(_ on: Bool) {
         do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch { NSSound.beep() }
-        sender.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
-
-    @objc private func quit() { NSApp.terminate(nil) }
 }

@@ -19,6 +19,7 @@ struct IslandView: View {
     @EnvironmentObject var media: MediaController
     @EnvironmentObject var shelf: ShelfStore
     @EnvironmentObject var claude: ClaudeWatcher
+    @State private var launchAtLogin = LoginItem.enabled
 
     var body: some View {
         let shape = NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
@@ -71,6 +72,17 @@ struct IslandView: View {
         }
         .shadow(color: .black.opacity(model.expanded ? 0.6 : 0), radius: 22, y: 12)
         .onDrop(of: [.fileURL, .image, .url, .plainText], isTargeted: $model.dropTargeted) { shelf.handleDrop($0) }
+        // Ferro has no menu bar icon; its settings live here.
+        .contextMenu {
+            Toggle("Launch at Login", isOn: $launchAtLogin)
+            Divider()
+            Button("Quit Ferro") { NSApp.terminate(nil) }
+        }
+        .onChange(of: launchAtLogin) { _, on in
+            LoginItem.set(on)
+            if LoginItem.enabled != on { launchAtLogin = LoginItem.enabled }
+        }
+        .onChange(of: model.expanded) { _, open in if open { launchAtLogin = LoginItem.enabled } }
         .onChange(of: model.dropTargeted) { _, on in
             if on { withAnimation(.snappy) { model.tab = .shelf } }
         }
@@ -95,6 +107,7 @@ struct CollapsedView: View {
     @EnvironmentObject var media: MediaController
     @EnvironmentObject var timer: FocusTimer
     @EnvironmentObject var claude: ClaudeWatcher
+    @EnvironmentObject var usage: UsageMonitor
 
     var body: some View {
         HStack(spacing: 0) {
@@ -155,16 +168,7 @@ struct CollapsedView: View {
             Text("+\(n)").font(font)
         case .claude:
             if let s = claude.sessions.first(where: { $0.working }) {
-                if !s.steps.isEmpty {
-                    Text("\(s.doneSteps)/\(s.steps.count)").font(ClaudeTheme.mono(12, .semibold))
-                        .foregroundStyle(ClaudeTheme.claude)
-                        .contentTransition(.numericText())
-                } else {
-                    TimelineView(.periodic(from: .now, by: 1)) { tl in
-                        Text(ClaudeTheme.duration(s.elapsed(at: tl.date))).font(ClaudeTheme.mono(11, .semibold))
-                            .foregroundStyle(ClaudeTheme.claude)
-                    }
-                }
+                ClaudePillDetail(session: s, usage: usage.usage)
             }
         case .claudeDone:
             Text("Done").font(ClaudeTheme.mono(12, .semibold)).foregroundStyle(ClaudeTheme.claude)
@@ -274,5 +278,52 @@ struct HeaderRow: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 2)
+    }
+}
+
+/// Right side of the closed notch while Claude works: cycles through progress, session usage and weekly usage.
+struct ClaudePillDetail: View {
+    let session: ClaudeSession
+    let usage: PlanUsage?
+
+    private enum Page: Hashable { case progress, session, week }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tl in
+            let pages = self.pages
+            let page = pages[Int(tl.date.timeIntervalSinceReferenceDate / 4) % pages.count]
+            Group {
+                switch page {
+                case .progress:
+                    Text(session.steps.isEmpty ? ClaudeTheme.duration(session.elapsed(at: tl.date))
+                                               : "\(session.doneSteps)/\(session.steps.count)")
+                        .font(ClaudeTheme.mono(session.steps.isEmpty ? 11 : 12, .semibold))
+                        .foregroundStyle(ClaudeTheme.claude)
+                case .session: usageLabel("5h", usage?.session)
+                case .week: usageLabel("wk", usage?.weekly)
+                }
+            }
+            .id(page)
+            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                    removal: .move(edge: .top).combined(with: .opacity)))
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: page)
+        }
+        .clipped()
+    }
+
+    private var pages: [Page] {
+        var p: [Page] = [.progress]
+        if usage?.session != nil { p.append(.session) }
+        if usage?.weekly != nil { p.append(.week) }
+        return p
+    }
+
+    private func usageLabel(_ label: String, _ w: UsageWindow?) -> some View {
+        let used = w?.used ?? 0
+        return (Text(label + " ").foregroundStyle(ClaudeTheme.dim)
+                + Text("\(Int(used.rounded()))%").foregroundStyle(UsageView.color(used)))
+            .font(ClaudeTheme.mono(11, .semibold))
+            .lineLimit(1)
+            .fixedSize()
     }
 }

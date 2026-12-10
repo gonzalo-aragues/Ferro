@@ -264,6 +264,7 @@ private struct Dot: View {
 /// ✶ Crafting… (1m 12s · ↓ 3.4k tokens)   /   ✻ Worked for 4m 3s
 struct StatusLine: View {
     let session: ClaudeSession
+    @EnvironmentObject var usage: UsageMonitor
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 24, paused: !session.working)) { tl in
@@ -274,6 +275,7 @@ struct StatusLine: View {
                     ShimmerText(text: verb + "…", t: now.timeIntervalSinceReferenceDate)
                     Text("(\(ClaudeTheme.duration(session.elapsed(at: now))) · ↓ \(ClaudeTheme.tokens(session.outputTokens)) tokens)")
                         .foregroundStyle(ClaudeTheme.dim)
+                    usageText
                 } else {
                     Text("✻").foregroundStyle(ClaudeTheme.claude).font(ClaudeTheme.mono(12, .bold))
                     Text(session.turnStart == nil ? "Idle" : "Worked for \(ClaudeTheme.duration(session.elapsed(at: now)))")
@@ -287,6 +289,17 @@ struct StatusLine: View {
             }
             .lineLimit(1)
         }
+    }
+
+    /// · 5h 37% · wk 62%  — your plan usage, right where you look while Claude works.
+    private var usageText: Text {
+        var t = Text("")
+        for (label, w) in [("5h", usage.usage?.session), ("wk", usage.usage?.weekly)] {
+            guard let w else { continue }
+            t = t + Text(" · \(label) ").foregroundStyle(ClaudeTheme.subtle)
+                  + Text("\(Int(w.used.rounded()))%").foregroundStyle(UsageView.color(w.used))
+        }
+        return t
     }
 
     private var verb: String {

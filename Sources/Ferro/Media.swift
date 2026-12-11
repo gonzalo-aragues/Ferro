@@ -359,8 +359,31 @@ final class MediaController: ObservableObject {
 
     func openPlayer(_ id: String) {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        // Apple Music with a song on: go straight to its Now Playing view.
+        if id == PlayerSource.music.bundleID, hasTrack {
+            queue.async { [weak self] in _ = self?.run(Self.musicNowPlayingScript, cache: false) }
+            return
+        }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
+
+    /// Opens Music on Window ▸ Now Playing. Clicking that menu needs Accessibility for Ferro (macOS asks once);
+    /// without it, Music still opens with the current song selected.
+    private static let musicNowPlayingScript = """
+    tell application id "com.apple.Music" to activate
+    delay 0.3
+    try
+        tell application "System Events" to tell process "Music"
+            click menu item "Now Playing" of menu "Window" of menu bar 1
+        end tell
+        return "now playing"
+    on error
+        try
+            tell application id "com.apple.Music" to reveal current track
+        end try
+        return "revealed"
+    end try
+    """
 
     // MARK: AppleScript
 

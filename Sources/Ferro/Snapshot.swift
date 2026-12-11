@@ -13,6 +13,9 @@ enum Snapshot {
         let usage = UsageMonitor(demo: true)   // sample numbers: snapshots never touch the Keychain
         claude.refreshNow()
         media.loadDemo()
+        MagnetField.shared.x = 300
+        MagnetField.shared.strength = 1
+        MagnetField.shared.smoothed = 1
         let root = NotchRootView()
             .environmentObject(model).environmentObject(media).environmentObject(shelf)
             .environmentObject(clip).environmentObject(battery).environmentObject(timer).environmentObject(claude).environmentObject(usage)
@@ -22,9 +25,6 @@ enum Snapshot {
                               backing: .buffered, defer: false)
         let host = NSHostingView(rootView: root)
         window.contentView = host
-        MagnetField.shared.x = 300
-        MagnetField.shared.strength = 1
-        MagnetField.shared.smoothed = 1
 
         func shot(_ name: String) {
             RunLoop.main.run(until: Date().addingTimeInterval(1.2))

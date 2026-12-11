@@ -34,7 +34,7 @@ struct MusicPanel: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    SourceBadge(source: media.source)
+                    OpenPlayerButton(source: media.source)
                 }
                 LyricLineView()
                     .padding(.top, 8)
@@ -101,14 +101,35 @@ struct Artwork: View {
     }
 }
 
-struct SourceBadge: View {
+/// Opens the app that's playing (Apple Music or Spotify), from the Music tab.
+struct OpenPlayerButton: View {
+    @EnvironmentObject var media: MediaController
     let source: PlayerSource
+    @State private var hover = false
+
     var body: some View {
         if let id = source.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                .resizable()
-                .frame(width: 18, height: 18)
-                .opacity(0.85)
+            Button { media.openPlayer(id) } label: {
+                HStack(spacing: 5) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                        .resizable()
+                        .frame(width: 16, height: 16)
+                    Text(source == .spotify ? "Spotify" : "Music")
+                        .font(.system(size: 11, weight: .semibold))
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 9, weight: .bold))
+                        .opacity(hover ? 1 : 0.6)
+                }
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 4)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale())
+            .ferroGlass(Capsule(), tint: 0.35, interactive: true)
+            .scaleEffect(hover ? 1.05 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hover)
+            .onHover { hover = $0 }
+            .help(source == .spotify ? "Open Spotify" : "Open Apple Music on Now Playing")
         }
     }
 }
@@ -186,25 +207,25 @@ struct VolumeControl: View {
     }
 }
 
-/// ♥ for the current song. Apple Music: sets the track's real Favorite (syncs with your library).
+/// ★ for the current song. Apple Music: sets the track's real Favorite (syncs with your library).
 /// Spotify and other players don't let apps like songs, so those are saved in Ferro (right-click for the list).
 struct FavoriteButton: View {
     @EnvironmentObject var media: MediaController
     @State private var bounce = 0
     @State private var hover = false
-    static let pink = Color(red: 1, green: 0.27, blue: 0.42)
+    static let blue = Color(red: 0.25, green: 0.6, blue: 1)
 
     var body: some View {
         Button {
             media.toggleFavorite()
             bounce += 1
         } label: {
-            Image(systemName: media.isFavorite ? "heart.fill" : "heart")
+            Image(systemName: media.isFavorite ? "star.fill" : "star")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(media.isFavorite ? Self.pink : .white)
+                .foregroundStyle(media.isFavorite ? Self.blue : .white)
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: bounce)
-                .shadow(color: media.isFavorite ? Self.pink.opacity(0.8) : .clear, radius: 6)
+                .shadow(color: media.isFavorite ? Self.blue.opacity(0.8) : .clear, radius: 6)
                 .frame(width: 34, height: 34)
                 .contentShape(Circle())
         }

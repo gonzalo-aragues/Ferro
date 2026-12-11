@@ -25,7 +25,8 @@ struct IslandView: View {
         let shape = NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
         ZStack(alignment: .top) {
             FerroSurface(expanded: model.expanded, energy: energy, accent: accent, inset: model.topRadius,
-                         solidTop: (model.notchSize.height + 4) / max(model.bodySize.height, 1), clarity: clarity)
+                         solidTop: (model.notchSize.height + 4) / max(model.bodySize.height, 1), clarity: clarity,
+                         corner: model.bottomRadius)
 
             if model.expanded {
                 ExpandedView()

@@ -10,6 +10,10 @@ enum FerroMain {
             Snapshot.run(dir: CommandLine.arguments[i + 1])
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--ferro-test"), i + 1 < CommandLine.arguments.count {
+            FerroTest.run(dir: CommandLine.arguments[i + 1])
+            return
+        }
         if CommandLine.arguments.contains("--favorite-selftest") {
             FavoriteSelfTest.run()
             return
@@ -26,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         notch = NotchController()
         notch.start()
+        // Compile the ferrofluid shader now, off the main thread, so the first open doesn't stutter.
+        DispatchQueue.global(qos: .utility).async { _ = FerroRenderer.shared }
         // Dev flag: `--open <tab>` opens the island on a tab at launch (handy for checking the real glass).
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open") {
@@ -47,6 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return NSApp.windows.compactMap(\.contentView).flatMap(walk)
         }
         func report(_ label: String) {
+            func ferros(_ v: NSView) -> [FerroMTKView] { ((v as? FerroMTKView).map { [$0] } ?? []) + v.subviews.flatMap(ferros) }
+            for f in NSApp.windows.compactMap(\.contentView).flatMap(ferros) {
+                print("glass: [\(label)] ferrofluid metal view renderer=\(FerroRenderer.shared != nil) size=\(Int(f.bounds.width))x\(Int(f.bounds.height)) " +
+                      "drawable=\(Int(f.drawableSize.width))x\(Int(f.drawableSize.height)) frames=\(f.framesDrawn) paused=\(f.isPaused) opaque=\(f.layer?.isOpaque == true)")
+            }
             let found = blurs()
             print("glass: [\(label)] tab=\(notch.model.tab.rawValue) blur views=\(found.count)")
             for v in found {
@@ -121,5 +132,56 @@ enum FavoriteSelfTest {
         media.toggleFavorite(); wait(4)
         print("selftest: slow tap 4 | heart=\(media.isFavorite) music=\(musicSays())")
         print(media.isFavorite == start && musicSays() == String(start) ? "selftest: PASS, restored" : "selftest: FAIL")
+    }
+}
+
+/// `Ferro --ferro-test <dir>`: renders the ferrofluid in a few states, large, over a grey backdrop.
+enum FerroTest {
+    static func run(dir: String) {
+        guard let r = FerroRenderer.shared else { print("ferro-test: no Metal renderer"); return }
+        let states: [(String, Float, Float, Float, SIMD4<Float>)] = [
+            ("calm", 0.22, 0, 0, SIMD4(1, 1, 1, 1)),
+            ("music", 0.75, 0, 0, SIMD4(0.95, 0.35, 0.55, 1)),
+            ("magnet", 0.22, 1, 320, SIMD4(0.85, 0.5, 0.3, 1)),
+            ("music-magnet", 0.75, 1, 200, SIMD4(0.3, 0.5, 1, 1)),
+        ]
+        // Motion check: a filmstrip of 8 frames, 0.08 s apart, while the magnet sweeps right.
+        var strip: [CGImage] = []
+        for f in 0..<8 {
+            let u = FerroUniforms(size: SIMD2(640, 84), scale: 2, time: 12 + Float(f) * 0.08, energy: 0.75,
+                                  magnetX: 220 + Float(f) * 9, magnet: 1, corner: 36, accent: SIMD4(0.3, 0.5, 1, 1))
+            if let img = r.image(u) { strip.append(img) }
+        }
+        if let first = strip.first {
+            let w = first.width, h = first.height
+            let ctx = CGContext(data: nil, width: w, height: h * strip.count, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(gray: 0.32, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h * strip.count))
+            for (i, img) in strip.enumerated() { ctx.draw(img, in: CGRect(x: 0, y: h * (strip.count - 1 - i), width: w, height: h)) }
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("ferro-filmstrip.png")
+            if let out = ctx.makeImage(), let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, out, nil); CGImageDestinationFinalize(dest)
+                print("ferro-test: wrote", url.path)
+            }
+        }
+        for (name, energy, magnet, mx, accent) in states {
+            let u = FerroUniforms(size: SIMD2(640, 84), scale: 3, time: 12, energy: energy,
+                                  magnetX: mx, magnet: magnet, corner: 36, accent: accent)
+            guard let img = r.image(u) else { continue }
+            let w = img.width, h = img.height
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(gray: 0.32, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("ferro-\(name).png")
+            if let out = ctx.makeImage(), let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, out, nil)
+                CGImageDestinationFinalize(dest)
+                print("ferro-test: wrote", url.path)
+            }
+        }
     }
 }

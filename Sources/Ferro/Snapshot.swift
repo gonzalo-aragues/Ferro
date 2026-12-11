@@ -12,6 +12,7 @@ enum Snapshot {
         let battery = BatteryMonitor(), timer = FocusTimer(), claude = ClaudeWatcher()
         let usage = UsageMonitor(demo: true)   // sample numbers: snapshots never touch the Keychain
         claude.refreshNow()
+        media.loadDemo()
         let root = NotchRootView()
             .environmentObject(model).environmentObject(media).environmentObject(shelf)
             .environmentObject(clip).environmentObject(battery).environmentObject(timer).environmentObject(claude).environmentObject(usage)

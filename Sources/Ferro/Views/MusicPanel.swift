@@ -11,6 +11,16 @@ struct MusicPanel: View {
         HStack(alignment: .top, spacing: 18) {
             Artwork(image: media.artwork, accent: media.accent, playing: media.isPlaying)
                 .frame(width: 128, height: 128)
+                .background {
+                    // The cover's colour glowing out through the glass.
+                    RadialGradient(colors: [media.accent.opacity(media.isPlaying ? 0.5 : 0.28),
+                                            media.accent.opacity(media.isPlaying ? 0.18 : 0.1), .clear],
+                                   center: .center, startRadius: 50, endRadius: 135)
+                        .frame(width: 280, height: 280)
+                        .blendMode(.plusLighter)
+                        .allowsHitTesting(false)
+                        .animation(.easeInOut(duration: 0.6), value: media.isPlaying)
+                }
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -31,11 +41,17 @@ struct MusicPanel: View {
                 Spacer(minLength: 6)
                 Scrubber()
                 HStack(spacing: 10) {
-                    GlassIconButton(symbol: "backward.fill", size: 34) { media.previous() }
-                    GlassIconButton(symbol: media.isPlaying ? "pause.fill" : "play.fill", size: 42, prominent: true) {
-                        media.togglePlay()
+                    // One container so the buttons' glass melts together like a single liquid piece.
+                    GlassEffectContainer(spacing: 14) {
+                        HStack(spacing: 10) {
+                            GlassIconButton(symbol: "backward.fill", size: 34) { media.previous() }
+                            GlassIconButton(symbol: media.isPlaying ? "pause.fill" : "play.fill", size: 42, prominent: true) {
+                                media.togglePlay()
+                            }
+                            GlassIconButton(symbol: "forward.fill", size: 34) { media.next() }
+                            FavoriteButton()
+                        }
                     }
-                    GlassIconButton(symbol: "forward.fill", size: 34) { media.next() }
                     Spacer(minLength: 12)
                     VolumeControl()
                 }
@@ -166,6 +182,55 @@ struct VolumeControl: View {
                 .frame(width: 18)
             GlassSlider(value: media.volume, tint: .white, onChange: { media.setVolume($0) })
                 .frame(width: 92)
+        }
+    }
+}
+
+/// ♥ for the current song. Apple Music: sets the track's real Favorite (syncs with your library).
+/// Spotify and other players don't let apps like songs, so those are saved in Ferro (right-click for the list).
+struct FavoriteButton: View {
+    @EnvironmentObject var media: MediaController
+    @State private var bounce = 0
+    @State private var hover = false
+    static let pink = Color(red: 1, green: 0.27, blue: 0.42)
+
+    var body: some View {
+        Button {
+            media.toggleFavorite()
+            bounce += 1
+        } label: {
+            Image(systemName: media.isFavorite ? "heart.fill" : "heart")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(media.isFavorite ? Self.pink : .white)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: bounce)
+                .shadow(color: media.isFavorite ? Self.pink.opacity(0.8) : .clear, radius: 6)
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .ferroGlass(Circle(), tint: 0.4, interactive: true)
+        .scaleEffect(hover ? 1.06 : 1)
+        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hover)
+        .onHover { hover = $0 }
+        .help(media.favoritesSyncToPlayer
+              ? (media.isFavorite ? "Remove from Favorites in Apple Music" : "Favorite in Apple Music")
+              : "Save to Ferro's favorites (Spotify doesn't let apps like songs). Right-click for the list.")
+        .contextMenu {
+            if media.savedFavorites.isEmpty {
+                Text("No songs saved in Ferro yet")
+            } else {
+                Section("Saved in Ferro: click to play") {
+                    ForEach(media.savedFavorites.prefix(20)) { song in
+                        Button("\(song.title) — \(song.artist)") { media.play(song) }
+                    }
+                }
+                Menu("Remove") {
+                    ForEach(media.savedFavorites.prefix(20)) { song in
+                        Button("\(song.title) — \(song.artist)") { media.removeSavedFavorite(song) }
+                    }
+                }
+            }
         }
     }
 }

@@ -36,14 +36,79 @@ struct GlassRim<S: Shape>: View {
     }
 }
 
-/// The island's own glass layer.
+/// The island's own glass layer. `clarity` (0...1) turns the dark glass into lighter, clearer dark grey.
 struct IslandGlass<S: Shape>: View {
     let shape: S
+    var clarity: Double = 0
     var body: some View {
         if GlassMode.fallback {
-            shape.fill(Color(white: 0.2).opacity(0.85))
+            shape.fill(Color(white: 0.2 + 0.12 * clarity).opacity(0.85 - 0.12 * clarity))
         } else {
-            Color.clear.glassEffect(.regular.tint(.black.opacity(0.3)), in: shape)
+            if clarity > 0.5 {
+                // Music: clear glass with only a faint grey tint, so the desktop shows through.
+                Color.clear.glassEffect(.clear.tint(Color(white: 0.2).opacity(0.06)), in: shape)
+            } else {
+                Color.clear.glassEffect(.regular.tint(.black.opacity(0.3)), in: shape)
+            }
+        }
+    }
+}
+
+/// A real behind-window blur (NSVisualEffectView), masked to the island's outline.
+/// SwiftUI glass refracts what's inside the window; this guarantees the desktop itself blurs through.
+struct BehindWindowBlur: NSViewRepresentable {
+    var topRadius: CGFloat
+    var bottomRadius: CGFloat
+    var visible: Double
+
+    final class MaskedEffectView: NSVisualEffectView {
+        var topRadius: CGFloat = 6 { didSet { needsLayout = true } }
+        var bottomRadius: CGFloat = 12 { didSet { needsLayout = true } }
+        private var maskKey = ""
+
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }   // never steal clicks or drops
+
+        /// `maskImage` is the supported way to shape a behind-window material (layer masks can be ignored).
+        override func layout() {
+            super.layout()
+            let size = bounds.size
+            let key = "\(size.width)x\(size.height)/\(topRadius)/\(bottomRadius)"
+            guard key != maskKey, size.width > 0, size.height > 0 else { return }
+            maskKey = key
+            let path = NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
+                .path(in: CGRect(origin: .zero, size: size)).cgPath
+            maskImage = NSImage(size: size, flipped: true) { _ in
+                guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+                ctx.addPath(path)
+                ctx.setFillColor(NSColor.black.cgColor)
+                ctx.fillPath()
+                return true
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> MaskedEffectView {
+        let v = MaskedEffectView()
+        v.blendingMode = .behindWindow
+        v.material = .fullScreenUI   // lighter and more see-through than .hudWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .darkAqua)
+        v.alphaValue = visible
+        return v
+    }
+
+    func updateNSView(_ v: MaskedEffectView, context: Context) {
+        v.topRadius = topRadius
+        v.bottomRadius = bottomRadius
+        guard abs(v.alphaValue - visible) > 0.001 else { return }
+        if context.transaction.animation != nil {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.35
+                v.animator().alphaValue = visible
+            }
+        } else {
+            v.alphaValue = visible
         }
     }
 }

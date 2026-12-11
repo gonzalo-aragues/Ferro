@@ -22,6 +22,19 @@ struct NowPlayingSnapshot {
     var playing: Bool
     var artworkData: Data?
     var artworkURL: URL?
+    var favorited: Bool? = nil   // Music only: the track's real "favorited" flag
+    var trackURI: String? = nil  // Spotify only: spotify:track:…, so saved favorites can be replayed
+}
+
+/// A song favorited in Ferro (for players that don't let apps like songs, e.g. Spotify).
+struct FavoriteSong: Codable, Identifiable, Equatable {
+    var title: String
+    var artist: String
+    var album: String
+    var source: String
+    var uri: String?
+    var added: Date
+    var id: String { "\(title)|\(artist)" }
 }
 
 /// Now-playing state. Uses AppleScript for Music/Spotify (reliable on current macOS) and
@@ -37,6 +50,12 @@ final class MediaController: ObservableObject {
     @Published private(set) var accent: Color = Color(white: 0.85)
     @Published private(set) var lyrics: [LyricLine] = []
     @Published var volume: Double = 0.5
+    @Published private(set) var isFavorite = false
+    /// Songs favorited in Ferro itself, newest first.
+    @Published private(set) var savedFavorites: [FavoriteSong] = []
+
+    /// Music syncs favorites with your library; other players keep them in Ferro.
+    var favoritesSyncToPlayer: Bool { source == .music }
 
     private var elapsedAnchor: Double = 0
     private var anchorDate = Date()
@@ -45,10 +64,18 @@ final class MediaController: ObservableObject {
     private let remote = MediaRemoteBridge()
     private var pollTimer: Timer?
     private var scriptCache: [String: NSAppleScript] = [:]
+    private var trackURI: String?
+    private var demo = false
+    private var favoriteGeneration = 0
+    /// After a tap, polls that still report the old value are ignored until this time (or until they agree).
+    private var favoriteHoldUntil = Date.distantPast
+    private static let favoritesFile = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Ferro/favorites.json")
 
     var hasTrack: Bool { !title.isEmpty }
 
     init() {
+        loadSavedFavorites()
         schedule(1.5)
         refresh()
         refreshVolume()
@@ -107,7 +134,14 @@ final class MediaController: ObservableObject {
         var dur = d.atIndex(5)?.doubleValue ?? 0
         if src == .spotify { dur /= 1000 }
         var art: URL?
-        if src == .spotify, d.numberOfItems >= 7, let s = d.atIndex(7)?.stringValue { art = URL(string: s) }
+        var fav: Bool?
+        var uri: String?
+        if src == .spotify {
+            if d.numberOfItems >= 7, let s = d.atIndex(7)?.stringValue { art = URL(string: s) }
+            if d.numberOfItems >= 8 { uri = d.atIndex(8)?.stringValue }
+        } else if src == .music, d.numberOfItems >= 7 {
+            fav = d.atIndex(7)?.booleanValue
+        }
         return NowPlayingSnapshot(
             source: src,
             title: d.atIndex(2)?.stringValue ?? "",
@@ -116,10 +150,11 @@ final class MediaController: ObservableObject {
             duration: dur,
             elapsed: d.atIndex(6)?.doubleValue ?? 0,
             playing: state == "playing",
-            artworkData: nil, artworkURL: art)
+            artworkData: nil, artworkURL: art, favorited: fav, trackURI: uri)
     }
 
     private func apply(_ s: NowPlayingSnapshot?) {
+        if demo { return }
         guard let s, !s.title.isEmpty else {
             if hasTrack { clear() }
             return
@@ -131,6 +166,7 @@ final class MediaController: ObservableObject {
         let key = "\(s.title)|\(s.artist)"
         if key != trackKey {
             trackKey = key
+            favoriteHoldUntil = .distantPast
             title = s.title
             artist = s.artist
             album = s.album
@@ -139,11 +175,15 @@ final class MediaController: ObservableObject {
             loadLyrics(s)
         }
         if duration != s.duration { duration = s.duration }
+        trackURI = s.trackURI
+        let fav = s.source == .music ? (s.favorited ?? false) : savedFavorites.contains { $0.id == key }
+        if fav != isFavorite, Date() >= favoriteHoldUntil { isFavorite = fav }
+        if fav == isFavorite { favoriteHoldUntil = .distantPast }
     }
 
     private func clear() {
         trackKey = ""; title = ""; artist = ""; album = ""
-        isPlaying = false; duration = 0; artwork = nil; lyrics = []
+        isPlaying = false; duration = 0; artwork = nil; lyrics = []; isFavorite = false; trackURI = nil
         source = .none; accent = Color(white: 0.85)
     }
 
@@ -209,6 +249,100 @@ final class MediaController: ObservableObject {
         }
     }
 
+    /// Sample track for `--snapshot`: freezes the controller on it so live polls don't replace it.
+    func loadDemo() {
+        demo = true
+        pollTimer?.invalidate()
+        source = .spotify; title = "Midnight Glass"; artist = "Ferro Sessions"; album = "Liquid"
+        duration = 214; elapsedAnchor = 81; isPlaying = false; trackKey = "demo"; isFavorite = true
+        let img = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { r in
+            NSGradient(colors: [NSColor(srgbRed: 0.95, green: 0.35, blue: 0.55, alpha: 1),
+                                NSColor(srgbRed: 0.25, green: 0.2, blue: 0.75, alpha: 1)])?.draw(in: r, angle: -45)
+            return true
+        }
+        setArtwork(img)
+    }
+
+    // MARK: Favorites
+
+    func toggleFavorite() {
+        guard hasTrack else { return }
+        let on = !isFavorite
+        isFavorite = on
+        // Music applies "favorite on" ~4 s late (off is instant), so a quick on→off could be overwritten
+        // by the late "on". Remember the latest tap, then re-check once Music settles and write it again if needed.
+        favoriteHoldUntil = Date().addingTimeInterval(8)
+        favoriteGeneration += 1
+        let gen = favoriteGeneration, key = trackKey
+        if source == .music {
+            let write = "tell application id \"com.apple.Music\" to set favorited of current track to \(on)"
+            queue.async { [weak self] in
+                guard let self else { return }
+                if self.run(write, cache: false) == nil {
+                    DispatchQueue.main.async {
+                        guard gen == self.favoriteGeneration else { return }
+                        self.favoriteHoldUntil = .distantPast
+                        self.isFavorite = !on
+                        NSSound.beep()
+                    }
+                    return
+                }
+                self.queue.asyncAfter(deadline: .now() + 6) { [weak self] in
+                    guard let self else { return }
+                    let latest = DispatchQueue.main.sync { gen == self.favoriteGeneration && key == self.trackKey }
+                    guard latest else { return }
+                    let now = self.run("tell application id \"com.apple.Music\" to return favorited of current track",
+                                       cache: false)?.booleanValue
+                    if now != on { _ = self.run(write, cache: false) }
+                }
+            }
+        } else {
+            let song = FavoriteSong(title: title, artist: artist, album: album, source: source.rawValue,
+                                    uri: trackURI, added: Date())
+            if on { savedFavorites.removeAll { $0.id == song.id }; savedFavorites.insert(song, at: 0) }
+            else { savedFavorites.removeAll { $0.id == song.id } }
+            storeSavedFavorites()
+        }
+    }
+
+    func removeSavedFavorite(_ song: FavoriteSong) {
+        savedFavorites.removeAll { $0.id == song.id }
+        storeSavedFavorites()
+        if song.id == trackKey { isFavorite = false }
+    }
+
+    /// Plays a song saved in Ferro: Spotify tracks by their URI, anything else by searching Music.
+    func play(_ song: FavoriteSong) {
+        if let uri = song.uri, uri.hasPrefix("spotify:") {
+            queue.async { [weak self] in
+                _ = self?.run("tell application id \"com.spotify.client\" to play track \"\(uri)\"", cache: false)
+            }
+        } else {
+            let q = "\(song.title) \(song.artist)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+            if let url = URL(string: "music://music.apple.com/search?term=\(q)") { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    private func loadSavedFavorites() {
+        guard let data = try? Data(contentsOf: Self.favoritesFile) else { return }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        savedFavorites = (try? dec.decode([FavoriteSong].self, from: data)) ?? []
+    }
+
+    private func storeSavedFavorites() {
+        let list = savedFavorites
+        queue.async {
+            let enc = JSONEncoder()
+            enc.dateEncodingStrategy = .iso8601
+            enc.outputFormatting = [.prettyPrinted]
+            guard let data = try? enc.encode(list) else { return }
+            try? FileManager.default.createDirectory(at: Self.favoritesFile.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try? data.write(to: Self.favoritesFile, options: .atomic)
+        }
+    }
+
     func setVolume(_ v: Double) {
         volume = v
         let n = Int((v * 100).rounded())
@@ -252,7 +386,13 @@ final class MediaController: ObservableObject {
         set ps to player state as string
         if ps is "stopped" then return {ps}
         set t to current track
-        return {ps, name of t, artist of t, album of t, duration of t, player position, artwork url of t}
+        -- Ads, podcasts and local files may not report an id; don't let that hide the track.
+        try
+            set tid to id of t
+        on error
+            set tid to ""
+        end try
+        return {ps, name of t, artist of t, album of t, duration of t, player position, artwork url of t, tid}
     end tell
     """
 
@@ -261,7 +401,13 @@ final class MediaController: ObservableObject {
         set ps to player state as string
         if ps is "stopped" then return {ps}
         set t to current track
-        return {ps, name of t, artist of t, album of t, duration of t, player position}
+        -- Radio and some streamed tracks can't report "favorited"; don't let that hide the track.
+        try
+            set fav to favorited of t
+        on error
+            set fav to false
+        end try
+        return {ps, name of t, artist of t, album of t, duration of t, player position, fav}
     end tell
     """
 

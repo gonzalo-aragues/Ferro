@@ -25,7 +25,7 @@ struct IslandView: View {
         let shape = NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
         ZStack(alignment: .top) {
             FerroSurface(expanded: model.expanded, energy: energy, accent: accent, inset: model.topRadius,
-                         solidTop: (model.notchSize.height + 4) / max(model.bodySize.height, 1))
+                         solidTop: (model.notchSize.height + 4) / max(model.bodySize.height, 1), clarity: clarity)
 
             if model.expanded {
                 ExpandedView()
@@ -42,11 +42,17 @@ struct IslandView: View {
         .clipShape(shape)
         .background {
             // The open island is real Liquid Glass: the desktop refracts through it below the notch.
-            IslandGlass(shape: shape).opacity(model.expanded ? 1 : 0)
+            IslandGlass(shape: shape, clarity: clarity).opacity(model.expanded ? 1 : 0)
+        }
+        .background {
+            // Music tab: the desktop itself blurs through dark-grey glass.
+            if !GlassMode.fallback {
+                BehindWindowBlur(topRadius: model.topRadius, bottomRadius: model.bottomRadius, visible: clarity)
+            }
         }
         .overlay {
             // Glass rim: invisible where it meets the bezel, catches light toward the bottom.
-            shape.stroke(LinearGradient(colors: [.clear, .white.opacity(model.expanded ? 0.34 : 0.06)],
+            shape.stroke(LinearGradient(colors: [.clear, .white.opacity(model.expanded ? 0.34 + 0.16 * clarity : 0.06)],
                                         startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 .blendMode(.plusLighter)
         }
@@ -54,7 +60,7 @@ struct IslandView: View {
             if model.expanded {
                 // Inner specular sheen along the lower edge.
                 shape
-                    .stroke(LinearGradient(colors: [.clear, .clear, .white.opacity(0.14), accent.opacity(0.3)],
+                    .stroke(LinearGradient(colors: [.clear, .clear, .white.opacity(0.14 + 0.1 * clarity), accent.opacity(0.3 + 0.25 * clarity)],
                                            startPoint: .top, endPoint: .bottom), lineWidth: 5)
                     .blur(radius: 2)
                     .clipShape(shape)
@@ -88,6 +94,9 @@ struct IslandView: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.dropTargeted)
     }
+
+    /// The Music tab gets the clearest glass.
+    private var clarity: Double { model.expanded && model.tab == .music ? 1 : 0 }
 
     private var energy: Double {
         if model.dropTargeted { return 1 }

@@ -38,7 +38,7 @@ final class NotchController {
     let battery = BatteryMonitor()
     let timer = FocusTimer()
     let claude = ClaudeWatcher()
-    let usage = UsageMonitor()
+    let usage = UsageMonitor(demo: CommandLine.arguments.contains("--glass-selftest"))   // self-test never reads the Keychain
 
     private var panel: NotchPanel?
     private var screen: NSScreen?

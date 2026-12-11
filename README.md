@@ -4,7 +4,7 @@ A macOS app that turns the notch into an interactive "dynamic island" with a fer
 
 ## Features
 
-- **Music**: shows what's playing in Music or Spotify, with playback controls and lyrics.
+- **Music**: shows what's playing in Music or Spotify, with playback controls and lyrics, on clear dark-grey Liquid Glass that lets your desktop blur through and the cover's colour glow out. **♥ Favorite**: in Apple Music it sets the song's real Favorite (synced with your library); Spotify doesn't let apps like songs, so those are saved in Ferro instead. Right-click the heart to play or remove them.
 - **Shelf**: drag files onto the notch to keep them close at hand.
 - **Clipboard**: clipboard history (skips items that password managers mark as concealed).
 - **Claude**: a live view of Claude Code while it works, styled like its terminal: the current prompt, each tool call and its result, the task list, and the spinner with elapsed time and tokens. The collapsed notch shows a live activity while Claude is working and flashes "Done" when it finishes. It reads the session logs Claude Code already keeps in `~/.claude/projects`, so it needs no setup.

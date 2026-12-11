@@ -34,6 +34,8 @@ struct FerroSurface: View {
     var inset: CGFloat
     /// Fraction of the height that stays solid black so the island blends into the notch.
     var solidTop: CGFloat = 0.12
+    /// 0 = dark glass (most tabs). 1 = clear dark-grey glass that lets the desktop glow through (Music).
+    var clarity: Double = 0
 
     var body: some View {
         ZStack {
@@ -45,6 +47,16 @@ struct FerroSurface: View {
                 .init(color: .black.opacity(0.3), location: 0.62),
                 .init(color: .black.opacity(0.42), location: 1),
             ], startPoint: .top, endPoint: .bottom)
+            .opacity(1 - clarity)
+            // Clear variant: still black under the notch, then only a thin dark-grey veil over the blur.
+            LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: solidTop),
+                .init(color: Color(white: 0.05).opacity(0.22), location: solidTop + 0.1),
+                .init(color: Color(white: 0.1).opacity(0.05), location: 0.55),
+                .init(color: Color(white: 0.04).opacity(0.14), location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+            .opacity(clarity)
             // Collapsed: solid black, indistinguishable from the hardware notch.
             Color.black.opacity(expanded ? 0 : 1)
             if expanded {
@@ -67,6 +79,15 @@ struct FerroSurface: View {
     private func gloss(_ t: Double) -> some View {
         let x = sin(t * 0.22) * 0.32 + 0.5
         return ZStack {
+            // Light leaking through the clear glass: a broad accent bloom and a soft white haze.
+            if clarity > 0 {
+                RadialGradient(colors: [accent.opacity(0.32 * clarity), .clear],
+                               center: UnitPoint(x: 0.2 + 0.12 * sin(t * 0.3), y: 0.62), startRadius: 0, endRadius: 300)
+                    .blendMode(.plusLighter)
+                RadialGradient(colors: [.white.opacity(0.1 * clarity), .clear],
+                               center: UnitPoint(x: 0.85, y: 0.3), startRadius: 0, endRadius: 280)
+                    .blendMode(.plusLighter)
+            }
             RadialGradient(colors: [accent.opacity(0.14), .clear],
                            center: UnitPoint(x: x, y: 0.05), startRadius: 0, endRadius: 340)
             // Caustic-like highlight drifting the other way, for a wetter glass look.

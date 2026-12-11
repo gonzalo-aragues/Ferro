@@ -20,6 +20,7 @@ struct U {
     float magnet;
     float corner;
     float4 accent;
+    float spread;
 };
 
 struct VOut { float4 pos [[position]]; float2 uv; };
@@ -81,11 +82,23 @@ static float3 shade(float3 N, constant U& u, float occlusion) {
 
 static float fieldAt(float x, constant U& u) {
     float dx = x - u.magnetX;
-    float mag = exp(-dx * dx / (2.0 * 58.0 * 58.0)) * u.magnet;
+    float mag = exp(-dx * dx / (2.0 * u.spread * u.spread)) * u.magnet;
     float w1 = sin(u.time * 1.55 + x * 0.043) * 0.5 + 0.5;
     float w2 = sin(u.time * 0.87 - x * 0.019 + 1.3) * 0.5 + 0.5;
     float music = u.energy * (0.3 + 0.7 * w1 * w2);
     return music * 0.95 + mag * 1.7;
+}
+
+// The fluid bunches up under the magnet: a smooth mound that the spikes stand on.
+static float mound(float x, constant U& u) {
+    float dx = x - u.magnetX;
+    float s = u.spread * 1.15;
+    return 7.0 * u.magnet * exp(-dx * dx / (2.0 * s * s));
+}
+static float moundSlope(float x, constant U& u) {
+    float dx = x - u.magnetX;
+    float s = u.spread * 1.15;
+    return mound(x, u) * (-dx / (s * s));
 }
 
 constant int ROWS = 3;
@@ -113,8 +126,7 @@ static float spikeHeight(float xi, float id, int k, constant U& u) {
 // Evaluates row k at point p (points, y down). baseY = this row's base line.
 static Hit spikeRow(float2 p, int k, float baseY, constant U& u, bool mirrored) {
     Hit hit; hit.cov = 0.0; hit.col = float3(0.0);
-    float y = baseY - p.y;                                  // height above the base
-    if (y < -0.5) return hit;
+    if (baseY - p.y < -0.5) return hit;                     // below this row's base (the mound only raises it)
     float S = rowSpacing(k);
     float R = S * 0.72;
     float off = rowOffset(k);
@@ -128,6 +140,8 @@ static Hit spikeRow(float2 p, int k, float baseY, constant U& u, bool mirrored) 
         float xi = (i + 0.5 + (hash1(id + 3.0) - 0.5) * 0.2) * S + off;   // a slightly irregular lattice
         float h = spikeHeight(xi, id, k, u);
         if (h < 0.25) continue;
+        float y = (baseY - mound(xi, u)) - p.y;            // height above this spike's base, on the mound
+        if (y < -0.5) continue;
         float yy = max(y, 0.0);
         if (yy >= h) continue;
         float t = yy / h;
@@ -179,21 +193,25 @@ fragment float4 ferro_fragment(VOut in [[stage_in]], constant U& u [[buffer(0)]]
     }
 
     // The pool: a black mirror, with gentle ripples when the music plays.
-    float poolCov = clamp((p.y - poolTop) * u.scale + 0.5, 0.0, 1.0);
+    float m = mound(p.x, u);
+    float poolEdge = poolTop - m;
+    float poolCov = clamp((p.y - poolEdge) * u.scale + 0.5, 0.0, 1.0);
     if (poolCov > 0.0 && a < 1.0) {
         float rip = u.energy * 0.05;
-        float3 N = normalize(float3(rip * sin(p.x * 0.31 + u.time * 1.7) + 0.6 * rip * sin(p.x * 0.13 - u.time * 1.1),
+        float3 N = normalize(float3(rip * sin(p.x * 0.31 + u.time * 1.7) + 0.6 * rip * sin(p.x * 0.13 - u.time * 1.1)
+                                    - moundSlope(p.x, u),
                                     1.0,
                                     0.06 * sin(p.y * 0.7 + u.time)));
         float3 col = shade(N, u, 0.7);
         // Mirror image of the front row's bases.
-        float2 m = float2(p.x, 2.0 * baseFront - p.y);
-        if (p.y > baseFront) {
-            Hit r = spikeRow(m, 0, baseFront, u, true);
+        float mirrorY = baseFront - m;
+        float2 mp = float2(p.x, 2.0 * mirrorY - p.y);
+        if (p.y > mirrorY) {
+            Hit r = spikeRow(mp, 0, baseFront, u, true);
             col = mix(col, r.col * 0.75, r.cov);
         }
         // Thin highlight where the pool's far edge catches the overhead light.
-        col += float3(0.55) * exp(-pow((p.y - poolTop - 0.9) * 1.6, 2.0));
+        col += float3(0.55) * exp(-pow((p.y - poolEdge - 0.9) * 1.6, 2.0));
         acc += (1.0 - a) * poolCov * col;
         a += (1.0 - a) * poolCov;
     }

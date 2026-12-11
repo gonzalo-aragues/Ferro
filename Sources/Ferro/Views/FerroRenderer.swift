@@ -12,6 +12,7 @@ struct FerroUniforms {
     var magnet: Float = 0              // 0...1
     var corner: Float = 36             // bottom corner radius, points
     var accent = SIMD4<Float>(1, 1, 1, 1)
+    var spread: Float = 58             // magnet field width, points
 }
 
 /// Renders realistic ferrofluid: Rosensweig spikes (concave cones on a hexagonal lattice, in depth rows)
@@ -102,7 +103,7 @@ struct FerroLiquid: View {
                 let f = MagnetField.shared
                 let u = FerroUniforms(size: SIMD2(Float(g.size.width), Float(g.size.height)), scale: 2, time: 12,
                                       energy: Float(energy), magnetX: Float(f.x - magnetOffset), magnet: Float(f.smoothed),
-                                      corner: Float(corner), accent: FerroRenderer.rgba(accent))
+                                      corner: Float(corner), accent: FerroRenderer.rgba(accent), spread: Float(f.spread))
                 if let img = FerroRenderer.shared?.image(u) {
                     Image(decorative: img, scale: 2)
                 }
@@ -139,6 +140,7 @@ final class FerroMTKView: MTKView, MTKViewDelegate {
     private(set) var framesDrawn = 0
     private var shownAccent = SIMD4<Float>(1, 1, 1, 1)
     private var magnetX: Float = 0
+    private var spread: Float = 58
     private let start = CACurrentMediaTime()
 
     init() {
@@ -162,11 +164,14 @@ final class FerroMTKView: MTKView, MTKViewDelegate {
     func draw(in view: MTKView) {
         guard let r = FerroRenderer.shared, let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
               let cb = r.queue.makeCommandBuffer() else { return }
-        // Viscous response: the fluid eases toward the field instead of snapping.
+        // Viscous response: like real ferrofluid following a magnet, it lags behind and eases in
+        // (rising a little faster than it relaxes).
         let field = MagnetField.shared
-        field.smoothed += (field.strength - field.smoothed) * 0.07
+        let rate = field.strength > field.smoothed ? 0.045 : 0.03
+        field.smoothed += (field.strength - field.smoothed) * rate
         let mx = Float(field.x - magnetOffset)
-        magnetX += (mx - magnetX) * (field.smoothed < 0.02 ? 1 : 0.18)
+        magnetX += (mx - magnetX) * (field.smoothed < 0.02 ? 1 : 0.06)
+        spread += (Float(field.spread) - spread) * 0.05
         energy += (targetEnergy - energy) * 0.035
         shownAccent += (accent - shownAccent) * 0.05
 
@@ -174,7 +179,7 @@ final class FerroMTKView: MTKView, MTKViewDelegate {
         let u = FerroUniforms(size: SIMD2(Float(bounds.width), Float(bounds.height)), scale: scale,
                               time: Float((CACurrentMediaTime() - start).truncatingRemainder(dividingBy: 3600)),
                               energy: energy, magnetX: magnetX, magnet: Float(field.smoothed),
-                              corner: corner, accent: shownAccent)
+                              corner: corner, accent: shownAccent, spread: spread)
         r.encode(cb, pass: pass, uniforms: u)
         cb.present(drawable)
         cb.commit()

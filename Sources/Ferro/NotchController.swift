@@ -133,11 +133,16 @@ final class NotchController {
         let inside = rect.contains(p)
         panel.ignoresMouseEvents = !inside
 
-        // Feed the ferrofluid magnet.
+        // Feed the ferrofluid magnet: the cursor's x, and its real distance to the pool along the island's
+        // bottom edge (closer = stronger). It keeps working while the island is open, even just outside it.
         let body = model.bodySize
-        MagnetField.shared.x = p.x - (s.frame.midX - body.width / 2)
-        let distToBottom = body.height - (s.frame.maxY - p.y)
-        MagnetField.shared.strength = (inside && model.expanded) ? max(0, min(1, 1 - distToBottom / 160)) : 0
+        let fx = p.x - (s.frame.midX - body.width / 2)
+        let bottomY = s.frame.maxY - body.height
+        let dxOut = max(0, -fx, fx - body.width)
+        let dist = hypot(dxOut, abs(p.y - bottomY))
+        MagnetField.shared.x = fx
+        MagnetField.shared.distance = dist
+        MagnetField.shared.strength = model.expanded ? pow(max(0, 1 - Double(dist) / 210), 1.4) * (inside ? 1 : 0.7) : 0
 
         let isFileDrag = e.type == .leftMouseDragged && NSPasteboard(name: .drag).changeCount != dragChangeCount
 

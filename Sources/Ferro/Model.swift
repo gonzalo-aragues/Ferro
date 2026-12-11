@@ -57,10 +57,17 @@ final class NotchModel: ObservableObject {
     }
 }
 
-/// Cursor "magnet" the ferrofluid reacts to. Read every frame by the canvas, so it's a plain class.
+/// Cursor "magnet" the ferrofluid reacts to. Read every frame by the renderer, so it's a plain class.
 final class MagnetField {
     static let shared = MagnetField()
+    /// Cursor x, in island-body points.
     var x: CGFloat = 0
+    /// Distance from the cursor to the pool along the bottom of the island, in points.
+    var distance: CGFloat = 200
+    /// Target pull, 0...1: stronger the closer the cursor is.
     var strength: Double = 0
+    /// Pull after viscous easing (what the fluid actually feels).
     var smoothed: Double = 0
+    /// How wide the field spreads, in points: a close magnet pulls a tight spot, a far one a broad area.
+    var spread: Double { 42 + min(Double(distance), 200) * 0.3 }
 }
